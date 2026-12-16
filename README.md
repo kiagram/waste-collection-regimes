@@ -1,95 +1,54 @@
 # When does sensor-based waste collection pay off?
 
-Code, data and results for the article
+**An operations research case study in municipal waste collection.** The study compares fill-level sensors with route scheduling and added container capacity. It asks when the savings from better collection decisions cover the cost of a sensor network.
 
-> Sanaei Namaghi, K., Mirzapour Al-e-hashem, S.M.J. *When does sensor-based waste collection pay off?
-> Risk-priced selective routing and a regime analysis for a megacity district.* Manuscript under review.
+Research by [Kiarash Sanaei Namaghi](https://kiarash.tech/) and Seyyed Mohammad Javad Mirzapour Al-e-hashem. This repository contains the code, data and results for the manuscript under review.
 
-The software plans nightly municipal waste collection with fill-level information and evaluates
-collection policies in a rolling-horizon simulation. The results in `results/` are version **v4** of the
-analysis (`MODEL_VERSION` in `src/swc/config.py`).
+[![Tests](https://github.com/kiagram/waste-collection-regimes/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/kiagram/waste-collection-regimes/actions/workflows/tests.yml) · [Research release v2.0.0](https://github.com/kiagram/waste-collection-regimes/releases/tag/v2.0.0) · [Reproduction guide](docs/reproduction.md) · [Citation](CITATION.cff)
 
-- **Risk-priced selective routing** (`src/swc/model_cpsat.py`, `risk.py`): each night, every collection point is a
-  candidate; skipping it costs the zone-weighted overflow risk that collecting it would avoid,
-  $c^o\omega m (P_{skip} - P_{serve})$, with Gamma-distributed fill increments; points whose overflow probability
-  exceeds a zone tolerance must be served (chance constraint, with unavoidable violations reported); the fleet is
-  heterogeneous and multi-trip, and CO₂ depends on each truck's load. Exact CP-SAT (OR-Tools) formulation with a
-  lexicographic ε-constraint method for cost–CO₂ fronts (`pareto.py`) and a carbon-priced objective.
-- **District-scale engine** (`heuristic_pyvrp.py`): PyVRP with a greedy warm start that packs trips close to
-  payload, exact truck-type swaps and best-of-two runs, all on the same (optionally carbon-priced) objective.
-- **Policies and simulation** (`simulate.py`, `experiments.py`): policies without sensors (daily, every k days,
-  elapsed-time rules, the risk model without readings) and with sensors (thresholds, myopic and look-ahead risk
-  policies); spilled waste stays on the street until it is collected, with a cleanup cost and a daily mass
-  balance; common random numbers; leave-one-replication-out tuning of every policy family; the value of sensing
-  is measured against the best policy without sensors.
-- **Case study** (`tehran.py`): Tehran District 6 built from OpenStreetMap, one modelled 1,100 L container per
-  alley, with optional finer aggregation of collection points.
-- **Forecasting** (`wyndham.py`, `forecast.py`): per-bin overflow probabilities on the open Wyndham City
-  smart-bin data, the operational Gamma model, LightGBM and conformalised quantile regression, compared with
-  panel-aware tests (Diebold–Mariano on date-averaged losses, moving-block bootstrap over dates).
-- **Expert weights** (`bwm.py`): Bayesian best–worst method with input-based consistency checks.
+## What the study found
 
-## Installation
+- **Sensors paid off in some settings, not all.** In the synthetic districts, the result depended on how quickly and how unevenly containers filled, and on the district layout. The benchmark was the best tested policy *without* sensors, not automatically daily collection. [Regime results (Table 3)](results/tables_v4/table3_regime.md)
+- **Added capacity did better in the base Tehran District 6 simulation.** In the high-variability case, doubling container capacity without sensors reduced mean overflows from 300.6 to 62.8 containers/day and modeled social cost from about $15,041 to $6,134/day. The best sensor policy at existing capacity cost about $15,300/day. These are simulated outcomes, not measured municipal savings. [District 6 results (Table 4)](results/tables_v4/table4_tehran.md) · [Sensitivity analysis (Table 7)](results/tables_v4/table7_robustness.md)
 
-Python 3.13 is used for the published results.
+![Savings from the best sensor policy compared with the best no-sensor policy across filling speeds, for high and low variability. The dashed line marks the sensor-network cost.](results/figures/fig2_value_of_sensing.png)
+
+*Figure 2. In the synthetic districts, the estimated social-cost savings cover the sensor network where the points clear the dashed cost line. The error bars show uncertainty across simulation replications. [PDF](results/figures/fig2_value_of_sensing.pdf)*
+
+## What the code does
+
+| Component | Role |
+|---|---|
+| [Risk model](src/swc/risk.py) and [exact routing](src/swc/model_cpsat.py) | Price the overflow risk a visit would avoid, apply zone-specific service thresholds, and optimize routes for a heterogeneous, multi-trip fleet with load-dependent CO₂. |
+| [District-scale routing](src/swc/heuristic_pyvrp.py) and [simulation](src/swc/simulate.py) | Use PyVRP for nightly routes and compare sensor and no-sensor policies over a rolling horizon. Spilled waste remains on the street until collected. |
+| [Tehran case study](src/swc/tehran.py) and [Wyndham forecast benchmark](src/swc/forecast.py) | Build a modeled collection network from OpenStreetMap and benchmark overflow forecasts on open smart-bin readings from Wyndham City, Australia. |
+
+## Quick start
+
+Clone the repository and run the commands below from its root. The research release uses Python 3.13.
+
+**macOS / Linux**
 
 ```bash
-python -m venv .venv
-.venv/Scripts/python -m pip install -r requirements.txt     # Windows; use .venv/bin/python elsewhere
-.venv/Scripts/python -m pytest -q tests
+python3.13 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pytest -q tests
+.venv/bin/python scripts/02_pareto_demo.py 6 1 60 5
 ```
 
-## Reproducing the article
+**Windows (PowerShell)**
 
-`bash reproduce.sh [processes]` re-runs every experiment (two to three days on 16 cores). All stopping rules are
-iteration-based and all random streams are seeded, so results do not depend on the machine or its load. Per-day
-simulation outputs (`days_*.csv`) are included, so every summary, table and figure can be checked without
-re-running the simulations: `21_tables.py` writes the article's tables and `15_figures.py` its figures from the
-result files alone.
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pytest -q tests
+.\.venv\Scripts\python.exe scripts/02_pareto_demo.py 6 1 60 5
+```
 
-| Article | Script | Output in `results/` |
-|---|---|---|
-| Fig. 1 (District 6 instance) | `swc.tehran.build()` (needs internet), `15_figures.py --map` | `data/processed/tehran_d6.npz`, `figures/fig1_tehran_d6.png` |
-| Section 6.1 (engine quality) | `04_validate_heuristic.py`, `17_heuristic_quality.py`, `20_long_search.py`, `18_engine_bias.py` | `validate_pyvrp_v4_n12.csv`, `heuristic_quality_v4/`, `long_search_v4_it20000x4/` |
-| Table 3, Fig. 2 (value of sensing across regimes) | `06_regime_map.py` (3 replications, then 8 in the cells in `regime_map_v4_extra_cells.csv`), `08_break_even.py 8` | `regime_map_v4_n150_r8_it5000/`, `figures/fig2_value_of_sensing.png` |
-| Fig. 3 (cost–overflow frontiers) | `07_overflow_price_sweep.py 3 5000` | `frontiers_v4_n150_cv1_r3_it5000/`, `figures/fig3_frontiers.png` |
-| Table 4, Fig. 4 (District 6 options) | `09_tehran_sim.py 5 5000` | `tehran_d6_v4_r5_it5000/`, `figures/fig4_tehran_options.png` |
-| Table 7 and Section 6.4 (robustness) | `12_tehran_sensitivity.py 3 5000 5`, `13_cost_robustness.py`, `18_engine_bias.py 8` | `tehran_sensitivity_v4_r3_it5000/`, `tehran_d6_v4_r5_it5000/cost_robustness.csv`, `heuristic_quality_v4/bias_*.csv` |
-| Section 4.2 (warm-up check) | `22_warmup.py` | `warmup_mser5_v4*.csv` |
-| Table 5, Fig. 5 (forecasting) | `05_forecast_benchmark.py <h> <threshold> [tolerance]` | `forecast_benchmark_v4_*/`, `figures/fig5_forecast_calib.png` |
-| Fig. 6 (fleet) | `10_fleet_tradeoff.py 3 5000` | `fleet_tradeoff_tehran_v4/`, `figures/fig6_fleet_tradeoff.png` |
-| Table 6, Fig. 7 (exact fronts) | `16_exact_fronts_tehran.py 6 12 6 120 8 full` (and `selective`) | `exact_fronts_tehran_v4_*/`, `figures/fig7_exact_fronts.png` |
-| Section 6.6 (carbon proxy) | `19_carbon_proxy.py 6 12 120 8` | `carbon_proxy_v4_s6_n12_tl120/` |
-| Tables 3–7 | `21_tables.py` | `tables_v4/` |
-| Expert survey (Section 5.4) | `11_bwm_analysis.py` (reads `survey/responses.csv`) | `bwm_survey/` |
+The demo solves a six-point synthetic routing problem and writes a cost–CO₂ frontier as JSON in `results/`. To rebuild the paper's tables and figures from the archived outputs without rerunning the simulations, see the [reproduction guide](docs/reproduction.md).
 
-Other scripts: `02_pareto_demo.py` (cost–CO₂ front on a synthetic instance). `regime_map_v4_n150_r3_it5000/`
-holds the summaries of the 3-replication stage, which the frontier script reads; its day files are the
-replication 0–2 files of the 8-replication folder.
+## Data, licensing and citation
 
-## Data and licences
+Tehran District 6 is an OpenStreetMap-derived case study, not a verified municipal inventory. The model uses one 1,100 L container per alley as its base case; fleet costs and zone sensitivities are study assumptions. See the [reproduction guide](docs/reproduction.md#data-and-licences) for data sources and attribution.
 
-- **Code:** MIT licence (`LICENSE`).
-- **Wyndham City smart-bin data** (`data/raw/wyndham_*.json`): Wyndham City Council, via data.gov.au,
-  Creative Commons Attribution 2.5 Australia. See `data/raw/SOURCE.md`.
-- **Tehran District 6 instance** (`data/processed/tehran_d6*`): derived from OpenStreetMap,
-  © OpenStreetMap contributors, Open Database Licence (ODbL) 1.0. The containers are modelled (one per alley),
-  not a verified inventory.
-- **Results and figures** (`results/`): CC BY 4.0.
-- **Survey instrument** (`survey/`): Best–Worst questionnaire in English and Persian and an empty response
-  template; no responses are included.
-
-All cost and fleet parameters are low-cost global benchmarks and documented assumptions (`src/swc/config.py`,
-`src/swc/tehran.py`), not municipal records. Zone sensitivities are illustrative values set by the authors;
-the questionnaire and `11_bwm_analysis.py` let a municipality elicit its own.
-
-## Versions
-
-- **v4** (this version): penalty on the avoidable overflow risk with Gamma tails, spilled waste kept in the
-  system, no-sensor baselines and leave-one-out tuning, panel-aware forecast tests, carbon-consistent seed
-  selection, longer horizons and replications.
-- **v3**: the results of the first submission, available in the git history (commit `c9876e4`).
-
-## Citation
-
-See `CITATION.cff`. Please cite the article once published.
+Code: [MIT](LICENSE). Results and figures: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). If you use this work, see [CITATION.cff](CITATION.cff) for both authors and the manuscript citation.
